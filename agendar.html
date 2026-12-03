@@ -153,6 +153,22 @@
   .cat-head::after{content:"";flex:1;height:1px;background:var(--line-soft)}
   .cat-head:first-of-type{margin-top:2px}
 
+  /* Calendário mensal */
+  .calbar{display:flex;align-items:center;gap:9px;margin-bottom:12px}
+  .calbtn{flex:0 0 40px;height:40px;background:var(--panel);border:1px solid var(--line);color:var(--gold-lt);border-radius:10px;font-size:23px;font-weight:800;cursor:pointer}
+  .calbtn:disabled{opacity:.3;cursor:not-allowed}
+  #calMonth{flex:1;text-align:center;text-transform:capitalize;color:var(--cream);font-size:15px;font-weight:800}
+  .caljump{display:flex;align-items:center;gap:10px;padding:11px;background:var(--panel);border:1px solid var(--line-soft);border-radius:12px;margin-bottom:12px}
+  .caljump label{flex:1;color:var(--muted);font-size:12px;font-weight:600}
+  .caljump input{min-width:0;width:145px;max-width:55%;color:var(--cream);color-scheme:dark;background:var(--bg);border:1px solid var(--line);border-radius:9px;padding:10px 7px;font-size:13px}
+  .calweek,#dates{display:grid;grid-template-columns:repeat(7,minmax(0,1fr));gap:5px}
+  .calweek{margin:0 0 6px}.calweek span{text-align:center;font-size:10px;font-weight:800;color:var(--muted)}
+  #dates{overflow:visible;padding:0 0 15px}
+  #dates .day{min-width:0;width:auto;min-height:51px;padding:7px 0 5px;border-radius:10px}
+  #dates .day .dow{display:none}
+  #dates .day .num{font-size:17px;margin-top:0}
+  #dates .day .mon{font-size:8px;letter-spacing:0}
+  #dates .day:disabled{opacity:.2;pointer-events:none}
   /* dates */
   .dates{display:flex;gap:9px;overflow-x:auto;padding:4px 0 14px;scrollbar-width:none}
   .dates::-webkit-scrollbar{display:none}
@@ -321,7 +337,10 @@
       <div id="barbers"></div>
     </div>
     <div class="view" id="v3">
-      <p class="section-note">Escolha o dia. Domingos fechado · segunda atendemos a partir das 14h30.</p>
+      <p class="section-note">Escolha o dia e o horário. Você pode agendar até 2 anos à frente, inclusive no próximo ano.</p>
+      <div class="calbar"><button class="calbtn" id="calPrev" type="button" onclick="mudarMes(-1)" aria-label="Mês anterior">‹</button><strong id="calMonth"></strong><button class="calbtn" id="calNext" type="button" onclick="mudarMes(1)" aria-label="Próximo mês">›</button></div>
+      <div class="caljump"><label for="calJump">Ir direto para uma data</label><input id="calJump" type="date" onchange="irData(this.value)" aria-label="Escolher data"></div>
+      <div class="calweek"><span>SEG</span><span>TER</span><span>QUA</span><span>QUI</span><span>SEX</span><span>SÁB</span><span>DOM</span></div>
       <div class="dates" id="dates"></div>
       <div id="slotArea"></div>
     </div>
@@ -413,12 +432,14 @@ let MANAGE=null, RESCHED=null;
 let step = 0;
 let SERVICES=[], BARBERS=[], CLOSURES=[], TIMEOFF=[], BH=[];
 let dateList=[], views=[];
+const MAX_DIAS_AGENDAMENTO=730;
+let mesCalendario=new Date(new Date().getFullYear(),new Date().getMonth(),1);
 let lastDatesBarber=null, slotReq=0; const slotCache=new Map();
 
 function dateKey(d){return `${d.getFullYear()}-${pad(d.getMonth()+1)}-${pad(d.getDate())}`;}
 function fmtDur(m){ return m>=60 ? `${Math.floor(m/60)}h${m%60?String(m%60).padStart(2,'0'):''}` : `${m}min`; }
 function price(s){ return 'R$ ' + (s.price_cents/100).toLocaleString('pt-BR',{minimumFractionDigits:s.price_cents%100?2:0}); }
-function fmtDate(d){ return `${DOW[d.getDay()]}, ${d.getDate()} de ${MON_L[d.getMonth()]}`; }
+function fmtDate(d){ return `${DOW[d.getDay()]}, ${d.getDate()} de ${MON_L[d.getMonth()]} de ${d.getFullYear()}`; }
 function hhmm(iso){ return new Date(iso).toLocaleTimeString('pt-BR',{timeZone:TZ,hour:'2-digit',minute:'2-digit'}); }
 
 const ICONS = {
@@ -593,32 +614,75 @@ function pickBarber(id){
   updateGate();
 }
 
-function renderDates(){
-  dateList=[]; let d=new Date();
-  while(dateList.length<12){ if(dateList.length>0) d.setDate(d.getDate()+1); dateList.push(new Date(d)); }
-  el('dates').innerHTML=dateList.map((dd,i)=>{
-    const r=dayReasonFor(dd);
-    return `<button class="day ${r?'cl':''}" data-i="${i}" onclick="pickDate(${i})">
-      <div class="dow">${DOW[dd.getDay()]}</div><div class="num">${dd.getDate()}</div><div class="mon">${MON[dd.getMonth()]}</div>
-    </button>`;
+
+function inicioHoje(){const d=new Date();d.setHours(0,0,0,0);return d;}
+function ultimoDia(){const d=inicioHoje();d.setDate(d.getDate()+MAX_DIAS_AGENDAMENTO);return d;}
+function dataPermitida(d){const x=new Date(d);x.setHours(0,0,0,0);return x>=inicioHoje()&&x<=ultimoDia();}
+function renderDates(preferida){
+  const hoje=inicioHoje(),fim=ultimoDia();
+  const y=mesCalendario.getFullYear(),m=mesCalendario.getMonth();
+  const first=new Date(y,m,1),last=new Date(y,m+1,0);
+  dateList=Array.from({length:last.getDate()},(_,i)=>new Date(y,m,i+1));
+  el('calMonth').textContent=MON_L[m]+' de '+y;
+  el('calPrev').disabled=first<=new Date(hoje.getFullYear(),hoje.getMonth(),1);
+  el('calNext').disabled=new Date(y,m+1,1)>fim;
+  el('calJump').min=dateKey(hoje);el('calJump').max=dateKey(fim);
+  const offset=(first.getDay()+6)%7;
+  el('dates').innerHTML='<span></span>'.repeat(offset)+dateList.map((d,i)=>{
+    const closed=dayReasonFor(d),out=!dataPermitida(d);
+    return '<button class="day '+(closed?'cl':'')+'" type="button" data-i="'+i+'" onclick="pickDate('+i+')" '+(out?'disabled':'')+
+      ' aria-label="'+d.getDate()+' de '+MON_L[d.getMonth()]+' de '+d.getFullYear()+'">'+
+      '<div class="num">'+d.getDate()+'</div><div class="mon">'+MON[d.getMonth()]+'</div></button>';
   }).join('');
-  const first=dateList.findIndex(dd=>!dayReasonFor(dd));
-  pickDate(first>=0?first:0);
+  const alvo=preferida||state.date;
+  let i=alvo?dateList.findIndex(d=>dataPermitida(d)&&dateKey(d)===dateKey(alvo)):-1;
+  if(i<0)i=dateList.findIndex(d=>dataPermitida(d)&&!dayReasonFor(d));
+  if(i<0)i=dateList.findIndex(dataPermitida);
+  if(i>=0)pickDate(i);
+  else{
+    state.date=null;state.slotIso=null;state.time=null;slotReq++;
+    el('calJump').value='';
+    el('slotArea').innerHTML='<div class="closed-note"><b>Sem datas disponíveis neste mês.</b><span>Escolha outro mês.</span></div>';
+    updateGate();
+  }
+}
+function mudarMes(delta){
+  const d=new Date(mesCalendario.getFullYear(),mesCalendario.getMonth()+delta,1);
+  const hoje=inicioHoje();
+  if(d<new Date(hoje.getFullYear(),hoje.getMonth(),1)||d>ultimoDia())return;
+  mesCalendario=d;state.date=null;state.slotIso=null;state.time=null;
+  renderDates();
+}
+function irData(iso){
+  const m=/^(\d{4})-(\d{2})-(\d{2})$/.exec(iso||'');if(!m)return;
+  const d=new Date(+m[1],+m[2]-1,+m[3]);
+  if(dateKey(d)!==iso||!dataPermitida(d)){
+    alert('Escolha uma data entre hoje e os próximos 2 anos.');
+    el('calJump').value=state.date?dateKey(state.date):'';return;
+  }
+  mesCalendario=new Date(d.getFullYear(),d.getMonth(),1);
+  renderDates(d);
 }
 function pickDate(i){
-  const same = state.date && dateKey(dateList[i])===dateKey(state.date);
-  state.date=dateList[i];
-  if(!same){ state.slotIso=null; state.time=null; }
+  const d=dateList[i];if(!d||!dataPermitida(d))return;
+  const same=state.date&&dateKey(d)===dateKey(state.date);
+  state.date=d;
+  if(!same){state.slotIso=null;state.time=null;state.slotBarber=null;}
+  el('calJump').value=dateKey(d);
   document.querySelectorAll('#dates .day').forEach(x=>x.classList.toggle('sel',+x.dataset.i===i));
-  renderSlots(i); updateGate();
+  renderSlots(i);updateGate();
 }
 function ensureDates(){
   const bid=state.barber?String(state.barber.id):'';
-  if(bid!==lastDatesBarber || !dateList.length){ lastDatesBarber=bid; renderDates(); return; }
-  const i=state.date? dateList.findIndex(dd=>dateKey(dd)===dateKey(state.date)) : -1;
-  if(i<0){ renderDates(); return; }
+  if(bid!==lastDatesBarber||!dateList.length){
+    lastDatesBarber=bid;
+    if(state.date)mesCalendario=new Date(state.date.getFullYear(),state.date.getMonth(),1);
+    renderDates();return;
+  }
+  const i=state.date?dateList.findIndex(d=>dateKey(d)===dateKey(state.date)):-1;
+  if(i<0){renderDates();return;}
   document.querySelectorAll('#dates .day').forEach(x=>x.classList.toggle('sel',+x.dataset.i===i));
-  renderSlots(i); updateGate();
+  renderSlots(i);updateGate();
 }
 
 function gridForDay(d,dur){
@@ -747,7 +811,7 @@ function buildTicket(appt){
       <div class="tline"><span class="tk">Cliente</span><span class="tv">${esc(s.name)||'—'}</span></div>
       <div class="tline"><span class="tk">${s.services.length>1?'Serviços':'Serviço'}</span><span class="tv">${s.services.map(x=>x.name).join(' + ')}<small>${fmtDur(durTotal())}</small></span></div>
       <div class="tline"><span class="tk">Barbeiro</span><span class="tv">${esc(state.bookedBarber)}</span></div>
-      <div class="tline"><span class="tk">Data</span><span class="tv">${d.getDate()}/${pad(d.getMonth()+1)}<small>${DOW[d.getDay()]}</small></span></div>
+      <div class="tline"><span class="tk">Data</span><span class="tv">${d.getDate()}/${pad(d.getMonth()+1)}/${d.getFullYear()}<small>${DOW[d.getDay()]}</small></span></div>
       <div class="tline"><span class="tk">Horário</span><span class="tv">${s.time}</span></div>
       <div class="ttotal"><span class="tk">Total</span><span class="tv">R$ ${(precoTotal()/100).toLocaleString('pt-BR')}</span></div>
     </div>`;
@@ -777,7 +841,7 @@ function reset(){
   Object.assign(state,{service:null,services:[],barber:null,slotBarber:null,date:null,slotIso:null,time:null,name:'',phone:'',token:null});
   RESCHED=null; MANAGE=null;
   el('nm').value='';el('ph').value='';
-  lastDatesBarber=null; dateList=[]; slotCache.clear();
+  lastDatesBarber=null; dateList=[]; mesCalendario=new Date(new Date().getFullYear(),new Date().getMonth(),1); slotCache.clear();
   renderServices();renderBarbers();
   el('manage').classList.remove('active');
   el('home').classList.add('active');
@@ -854,7 +918,7 @@ function startResched(){
   RESCHED=MANAGE.token;
   state.service=svc; state.services=[svc]; state.barber=brb;
   state.date=null; state.slotIso=null; state.time=null;
-  lastDatesBarber=null; dateList=[]; slotCache.clear();
+  lastDatesBarber=null; dateList=[]; mesCalendario=new Date(new Date().getFullYear(),new Date().getMonth(),1); slotCache.clear();
   el('manage').classList.remove('active');
   el('bar').style.display='flex'; el('progress').style.display='none';
   el('screen').style.display='block'; el('foot').classList.remove('hide');
