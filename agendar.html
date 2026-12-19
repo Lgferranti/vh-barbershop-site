@@ -912,7 +912,9 @@ async function doCancel(){
 
 function startResched(){
   if(!MANAGE) return;
-  const svc=SERVICES.find(x=>x.id===MANAGE.service_id);
+  const base=SERVICES.find(x=>x.id===MANAGE.service_id);
+  const svc=MANAGE.service_ids?.length ? {...base,id:MANAGE.service_id,name:MANAGE.service,
+    duration_min:MANAGE.duration_min,price_cents:MANAGE.price_cents} : base;
   const brb=BARBERS.find(x=>x.id===MANAGE.barber_id);
   if(!svc||!brb){ alert('Não foi possível remarcar agora. Fale com a barbearia.'); return; }
   RESCHED=MANAGE.token;
